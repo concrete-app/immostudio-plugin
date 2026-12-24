@@ -7,12 +7,12 @@ description: Bereitet Wohnungs- und Immobilienfotos für ein Exposé auf (aufrä
 
 Fotos aufbereiten, ohne API-Key: Die KI-Bearbeitung nutzt die eingebaute Bildgenerierung von Codex/ChatGPT.
 
-Skript: `scripts/immo.py` im Plugin-Ordner, von diesem Skill aus `../../scripts/immo.py` (in Claude Code `${CLAUDE_PLUGIN_ROOT}/scripts/immo.py`). Python 3 und Pillow: `pip install pillow`.
+Skript: `scripts/immo.py` im Plugin-Ordner, von diesem Skill aus `../../scripts/immo.py`. Python 3 und Pillow: `pip install pillow`.
 
 ## Welcher Weg
 
 - **Du hast selbst ein Bildwerkzeug** (`image_gen` in Codex oder ChatGPT): direkt benutzen. Prompt holen mit `python3 ../../scripts/immo.py prompt --mode standard` (oder `ausgeraeumt`), Foto als Bearbeitungsziel anhängen, Seitenverhältnis und Ausschnitt beibehalten. Kein zweites Codex starten, keine API oder CLI-Fallbacks. Ergebnis als `immo-out/<Name> - bearbeitet.png` bzw. `- ausgeräumt.png` speichern.
-- **Du hast keines** (z. B. Claude Code): `check` ausführen, dann `stage` oder `edit`. Das Skript ruft das lokale Codex CLI auf. Fehlt es: `npm install -g @openai/codex` und `codex login`.
+- **Du hast keines** (z. B. nur Kommandozeile): `check` ausführen, dann `stage` oder `edit`. Das Skript ruft das lokale Codex CLI auf. Fehlt es: `npm install -g @openai/codex` und `codex login`.
 
 ## Ablauf pro Foto
 

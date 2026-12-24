@@ -1,0 +1,20 @@
+{
+  "name": "immo-bilder-studio",
+  "interface": {
+    "displayName": "Immo Bilder Studio"
+  },
+  "plugins": [
+    {
+      "name": "immo-bilder-studio",
+      "source": {
+        "source": "local",
+        "path": "./plugins/chatgpt"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

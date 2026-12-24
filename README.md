@@ -3,7 +3,7 @@
 Wohnungsfotos für das Exposé aufbereiten: **begradigen, aufräumen, ausräumen, gezielt retuschieren**.
 **Kein API-Key.** Die Bilder erzeugt die eingebaute Bildgenerierung von Codex über dein ChatGPT-Login. Kein Hosting, keine eigenen Konten.
 
-## Voraussetzungen
+## Voraussetzungen (ChatGPT/Codex)
 
 ```bash
 npm install -g @openai/codex
@@ -20,18 +20,18 @@ codex plugin marketplace add MarcoFurrer/immostudio-plugin
 codex plugin add immo-bilder-studio@immo-bilder-studio
 ```
 
-In Claude Code (Claude erzeugt selbst keine Bilder und ruft dafür das Codex CLI auf):
+In Claude Code (**nur Begradigen**, ohne KI; braucht weder Codex noch ChatGPT, nur Pillow):
 
 ```
 /plugin marketplace add MarcoFurrer/immostudio-plugin
-/plugin install immo-bilder-studio@immo-bilder-studio
+/plugin install immo-begradigen@immo-bilder-studio
 ```
 
 ## Benutzen
 
 - **Im Chat:** «Räum diese Wohnungsfotos auf» oder «leere Wohnung daraus machen». Skill `immo-bilder`.
 - **Mit Oberfläche:** «Öffne das Immo Studio». Skill `immo-ui`, startet http://127.0.0.1:8766/.
-- **Direkt:** `python3 scripts/immo.py --help`
+- **Direkt:** `python3 plugins/chatgpt/scripts/immo.py --help`
 
 ## Ohne Installation: ChatGPT
 
@@ -48,11 +48,9 @@ Das Tool verändert nur Licht und lose Gegenstände, nie die Bausubstanz. Retusc
 ## Aufbau
 
 ```
-.claude-plugin/   plugin.json, marketplace.json
-skills/           immo-bilder (Kommandozeile), immo-ui (lokale UI)
-scripts/immo.py   Kommandozeile
-app/              lokale UI (server.py, prompts.py, static/)
-chatgpt/          Prompts und Anleitung für ChatGPT (ohne Schlüssel)
+plugins/chatgpt/   Plugin für ChatGPT/Codex: alle Funktionen und lokale UI
+plugins/claude/    Plugin für Claude: nur Begradigen
+chatgpt/           Prompts zum Einfügen in ChatGPT
 ```
 
 ## Lizenz

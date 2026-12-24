@@ -7,7 +7,7 @@ description: Startet die lokale Oberfläche von Immo Bilder Studio im Browser (F
 
 Lokale Oberfläche ohne Hosting und ohne API-Key. Die KI-Bearbeitung läuft über das Codex CLI mit dem ChatGPT-Login des Nutzers.
 
-Skript: `../../scripts/immo.py` von diesem Skill aus (in Claude Code `${CLAUDE_PLUGIN_ROOT}/scripts/immo.py`).
+Skript: `../../scripts/immo.py` von diesem Skill aus.
 
 ## Starten
 

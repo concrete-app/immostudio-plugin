@@ -1,0 +1,11 @@
+{
+  "name": "immo-bilder-studio",
+  "version": "3.0.0",
+  "description": "Wohnungsfotos für das Exposé aufbereiten: begradigen, aufräumen, ausräumen, retuschieren. Ohne API-Key.",
+  "author": {
+    "name": "Concrete App GmbH",
+    "url": "https://concrete.ch"
+  },
+  "license": "MIT",
+  "skills": "./skills/"
+}

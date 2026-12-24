@@ -1,0 +1,10 @@
+{
+  "name": "immo-begradigen",
+  "version": "3.0.0",
+  "description": "Schiefe Wohnungsfotos für das Exposé begradigen. Läuft lokal, ohne KI und ohne API-Key.",
+  "author": {
+    "name": "Concrete App GmbH",
+    "url": "https://concrete.ch"
+  },
+  "license": "MIT"
+}

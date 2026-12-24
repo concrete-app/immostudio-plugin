@@ -19,5 +19,5 @@ Neuen Chat öffnen, Foto anhängen und den kompletten Text aus `prompt-aufraeume
 
 - ChatGPT erzeugt das Bild **neu**, statt nur Pixel zu ändern. Prüfe darum jedes Ergebnis gegen das Original, besonders Steckdosen, Schalter, Armaturen, Boden und Türen. Bei Abweichungen neu rechnen lassen.
 - Je nach Tarif gibt es Limits für Bilder pro Stunde oder Tag.
-- Begradigen ohne KI geht mit `scripts/immo.py straighten` (siehe Haupt-README).
+- Begradigen ohne KI geht mit `plugins/chatgpt/scripts/immo.py straighten` (siehe Haupt-README).
 - Die Prompts sind für Bildmodelle geschrieben, die Bilder bearbeiten. Andere Dienste wie Gemini lassen sich ähnlich einsetzen, sind aber nicht getestet.

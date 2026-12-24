@@ -6,9 +6,9 @@
   },
   "plugins": [
     {
-      "name": "immo-bilder-studio",
-      "source": "./",
-      "description": "Wohnungsfotos für das Exposé aufbereiten (begradigen, aufräumen, ausräumen) mit lokaler UI. Ohne API-Key, über die Bildgenerierung von Codex."
+      "name": "immo-begradigen",
+      "source": "./plugins/claude",
+      "description": "Schiefe Wohnungsfotos für das Exposé begradigen. Läuft lokal, ohne KI und ohne API-Key."
     }
   ]
 }
