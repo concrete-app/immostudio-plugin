@@ -16,14 +16,14 @@ pip install pillow
 In Codex:
 
 ```bash
-codex plugin marketplace add MarcoFurrer/immostudio-plugin
+codex plugin marketplace add concrete-app/immostudio-plugin
 codex plugin add immo-bilder-studio@immo-bilder-studio
 ```
 
 In Claude Code (**nur Begradigen**, ohne KI; braucht weder Codex noch ChatGPT, nur Pillow):
 
 ```
-/plugin marketplace add MarcoFurrer/immostudio-plugin
+/plugin marketplace add concrete-app/immostudio-plugin
 /plugin install immo-begradigen@immo-bilder-studio
 ```
 
