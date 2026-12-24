@@ -1,11 +1,17 @@
 {
   "name": "immo-bilder-studio",
-  "version": "1.0.0",
-  "description": "Wohnungsfotos für das Exposé aufbereiten: begradigen, aufräumen, ausräumen, gezielt retuschieren. Mit lokaler UI. Läuft komplett bei dir, mit deinem eigenen xAI-Schlüssel.",
+  "version": "2.0.0",
+  "description": "Wohnungsfotos für das Exposé aufbereiten (begradigen, aufräumen, ausräumen) mit lokaler UI. Ohne API-Key, über die Bildgenerierung von Codex.",
   "author": {
     "name": "Concrete App GmbH",
     "url": "https://concrete.ch"
   },
   "license": "MIT",
-  "keywords": ["immobilien", "exposé", "fotos", "real-estate", "staging"]
+  "keywords": [
+    "immobilien",
+    "exposé",
+    "fotos",
+    "real-estate",
+    "staging"
+  ]
 }

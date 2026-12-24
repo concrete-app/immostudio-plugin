@@ -3,7 +3,7 @@
 Immo Bilder Studio — lokale Mehrfach-Aufbereitung von Wohnungsfotos.
 
 Usage:
-  1. Schlüssel als Umgebungsvariable XAI_API_KEY=xai-... (oder in .env)
+  1. Codex CLI installieren und mit ChatGPT anmelden:  codex login
   2. python3 server.py
   3. http://127.0.0.1:8766/ öffnen
 """
@@ -14,9 +14,9 @@ import base64
 import json
 import os
 import re
-import time
-import urllib.error
-import urllib.request
+import shutil
+import subprocess
+import tempfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -34,47 +34,18 @@ from prompts import (
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
-ENV_FILE = ROOT / ".env"
 
-XAI_EDITS_URL = "https://api.x.ai/v1/images/edits"
-RETRY_ATTEMPTS = max(1, int(os.environ.get("IMMO_GROK_RETRY_ATTEMPTS", "4")))
-RETRY_BASE_DELAY = max(0.5, float(os.environ.get("IMMO_GROK_RETRY_BASE_DELAY", "2.0")))
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB raw base64 payload budget
-
-
-def load_dotenv(path: Path = ENV_FILE) -> None:
-    if not path.is_file():
-        return
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        key = key.strip()
-        val = val.strip().strip("'").strip('"')
-        if key and key not in os.environ:
-            os.environ[key] = val
-
-
-load_dotenv()
+CODEX_TIMEOUT = max(60, int(os.environ.get("IMMO_CODEX_TIMEOUT", "600")))
 
 PORT = int(os.environ.get("PORT", "8766"))
-IMAGE_MODEL = os.environ.get("XAI_IMAGE_MODEL", "grok-imagine-image-quality").strip()
-# API output resolution: "1k" | "2k" (xAI Imagine). Local default: max quality.
-_raw_res = os.environ.get("XAI_IMAGE_RESOLUTION", "2k").strip().lower()
-IMAGE_RESOLUTION = _raw_res if _raw_res in ("1k", "2k") else "2k"
-# Longest-side cap before edits (higher helps 2k). Vision/name uses its own lower cap.
+# Bildgenerierung: das eingebaute image_gen von Codex (ChatGPT-Login, kein API-Key).
+IMAGE_MODEL = "codex-image_gen"
+# Longest-side cap before edits. Vision/name uses its own lower cap.
 COMPRESS_MAX_PX = max(512, int(os.environ.get("IMMO_COMPRESS_MAX_PX", "2560")))
-# JPEG encode quality for API input / downloadable output (1–95+ typical).
+# JPEG encode quality for model input / downloadable output (1–95+ typical).
 JPEG_QUALITY_IN = max(70, min(98, int(os.environ.get("IMMO_JPEG_QUALITY_IN", "95"))))
 JPEG_QUALITY_OUT = max(70, min(98, int(os.environ.get("IMMO_JPEG_QUALITY_OUT", "97"))))
-
-XAI_RESPONSES_URL = "https://api.x.ai/v1/responses"
-VISION_MODEL = os.environ.get("XAI_VISION_MODEL", "grok-4.5").strip() or "grok-4.5"
 
 # Room keys for auto-rename of uploads (exposé-style filenames)
 ROOM_LABELS: dict[str, str] = {
@@ -207,34 +178,72 @@ NAME_ANALYSIS_PROMPT = (
 )
 
 
-def extract_response_text(payload: dict[str, Any]) -> str | None:
-    """Pull plain text from an xAI Responses API JSON body."""
-    if not isinstance(payload, dict):
-        return None
-    out = payload.get("output")
-    if isinstance(out, list):
-        chunks: list[str] = []
-        for item in out:
-            if not isinstance(item, dict):
-                continue
-            content = item.get("content")
-            if isinstance(content, list):
-                for part in content:
-                    if not isinstance(part, dict):
-                        continue
-                    t = part.get("text") or part.get("output_text")
-                    if isinstance(t, str) and t.strip():
-                        chunks.append(t.strip())
-            t = item.get("text")
-            if isinstance(t, str) and t.strip():
-                chunks.append(t.strip())
-        if chunks:
-            return "\n".join(chunks).strip()
-    for key in ("output_text", "text"):
-        v = payload.get(key)
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-    return None
+def codex_bin() -> str | None:
+    return shutil.which(os.environ.get("CODEX_BIN", "codex"))
+
+
+def codex_logged_in() -> bool:
+    exe = codex_bin()
+    if not exe:
+        return False
+    try:
+        return subprocess.run(
+            [exe, "login", "status"], env=codex_env(), capture_output=True,
+            stdin=subprocess.DEVNULL, timeout=30,
+        ).returncode == 0
+    except Exception:
+        return False
+
+
+def codex_env() -> dict[str, str]:
+    """Ohne API-Keys, damit immer über das ChatGPT-Login abgerechnet wird."""
+    env = dict(os.environ)
+    for key in ("OPENAI_API_KEY", "CODEX_API_KEY"):
+        env.pop(key, None)
+    return env
+
+
+def run_codex(prompt: str, image_bytes: bytes, workdir: str) -> tuple[str, str, str | None]:
+    """Startet `codex exec` mit einem Bild. Gibt (thread_id, antwort, fehler) zurück."""
+    exe = codex_bin()
+    if not exe:
+        return "", "", "Codex CLI nicht gefunden. Installieren und «codex login» ausführen."
+    source = Path(workdir) / "input.jpg"
+    source.write_bytes(image_bytes)
+    cmd = [
+        exe, "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
+        "--sandbox", "read-only", "--disable", "shell_tool",
+        "-C", workdir, f"--image={source}", "-",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, input=prompt, env=codex_env(), capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=CODEX_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return "", "", f"Codex hat nach {CODEX_TIMEOUT} s nicht geantwortet."
+    except OSError as exc:
+        return "", "", f"Codex liess sich nicht starten: {exc}"
+
+    thread_id, answer, error = "", "", ""
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        kind = event.get("type")
+        if kind == "thread.started":
+            thread_id = str(event.get("thread_id") or "")
+        elif kind == "item.completed":
+            item = event.get("item") or {}
+            if item.get("type") == "agent_message":
+                answer = str(item.get("text") or "")
+        elif kind in ("error", "turn.failed"):
+            error = str(event.get("message") or (event.get("error") or {}).get("message") or "")
+    if proc.returncode != 0:
+        detail = error or proc.stderr.strip()[-500:] or f"Exit-Code {proc.returncode}"
+        return thread_id, answer, f"Codex-Fehler: {detail}"
+    return thread_id, answer, None
 
 
 def normalize_room_key(raw: str) -> str:
@@ -261,70 +270,18 @@ def call_vision_room(
     mime_type: str,
 ) -> tuple[str | None, str | None]:
     """Analyze image → room key. Returns (room_key, error)."""
-    api_key = os.environ.get("XAI_API_KEY", "").strip()
-    if not api_key:
-        return None, "XAI_API_KEY ist nicht gesetzt."
-
     try:
-        compressed, c_mime = compress_for_grok(image_bytes, max_px=1280, quality=88)
+        compressed, _ = compress_for_model(image_bytes, max_px=1280, quality=88)
     except Exception:
-        compressed, c_mime = image_bytes, mime_type or "image/jpeg"
+        compressed = image_bytes
 
-    body = {
-        "model": VISION_MODEL,
-        "input": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "input_image",
-                        "image_url": image_data_uri(compressed, c_mime),
-                        "detail": "low",
-                    },
-                    {"type": "input_text", "text": NAME_ANALYSIS_PROMPT},
-                ],
-            }
-        ],
-        "reasoning": {"effort": "low"},
-    }
-    raw_body = json.dumps(body).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-    }
-
-    last_error: str | None = None
-    for attempt in range(RETRY_ATTEMPTS):
-        try:
-            req = urllib.request.Request(
-                XAI_RESPONSES_URL,
-                data=raw_body,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            text = extract_response_text(payload)
-            if text:
-                return normalize_room_key(text), None
-            last_error = "Vision lieferte keinen Raumnamen."
-            return None, last_error
-        except urllib.error.HTTPError as exc:
-            try:
-                detail = exc.read().decode("utf-8", errors="replace")
-            except Exception:
-                detail = str(exc)
-            last_error = f"HTTP {exc.code}: {detail[:500]}"
-            if not is_rate_limit_error(last_error) and exc.code != 429:
-                return None, last_error
-        except Exception as exc:
-            last_error = str(exc)
-            if not is_rate_limit_error(last_error):
-                return None, last_error
-        if attempt < RETRY_ATTEMPTS - 1:
-            time.sleep(RETRY_BASE_DELAY * (2**attempt))
-
-    return None, last_error or "Raumanalyse fehlgeschlagen."
+    with tempfile.TemporaryDirectory(prefix="immo-") as workdir:
+        _, answer, err = run_codex(NAME_ANALYSIS_PROMPT, compressed, workdir)
+    if err:
+        return None, err
+    if not answer.strip():
+        return None, "Codex lieferte keinen Raumnamen."
+    return normalize_room_key(answer), None
 
 
 def analyze_image_name(
@@ -351,13 +308,13 @@ def analyze_image_name(
         "stem": label,
         "filename": f"{label}{ext}",
         "original_filename": orig or None,
-        "model": VISION_MODEL,
+        "model": "codex",
     }
 
 
 
 
-def compress_for_grok(
+def compress_for_model(
     img_bytes: bytes,
     max_px: int | None = None,
     quality: int | None = None,
@@ -391,124 +348,32 @@ def image_data_uri(image_bytes: bytes, mime_type: str) -> str:
     return f"data:{mime_type};base64,{b64}"
 
 
-def is_rate_limit_error(message: str) -> bool:
-    lowered = message.lower()
-    markers = (
-        "rate limit",
-        "rate_limit",
-        "too many requests",
-        "quota exceeded",
-        "resource exhausted",
-        "429",
-    )
-    return any(m in lowered for m in markers)
-
-
-def parse_edits_response(payload: dict[str, Any]) -> tuple[bytes | None, str | None]:
-    """Extract image bytes from xAI images/edits JSON."""
-    if not isinstance(payload, dict):
-        return None, "Unerwartete API-Antwort."
-
-    data = payload.get("data")
-    if isinstance(data, list) and data:
-        item = data[0] if isinstance(data[0], dict) else {}
-    elif isinstance(payload.get("url"), str):
-        item = payload
-    else:
-        item = payload
-
-    b64 = item.get("b64_json") or item.get("base64") or payload.get("b64_json")
-    if isinstance(b64, str) and b64.strip():
-        raw = b64.strip()
-        if raw.startswith("data:") and "," in raw:
-            raw = raw.split(",", 1)[1]
-        try:
-            return base64.b64decode(raw), None
-        except Exception as exc:
-            return None, f"Base64-Decode fehlgeschlagen: {exc}"
-
-    url = item.get("url") or payload.get("url")
-    if isinstance(url, str) and url.startswith(("http://", "https://", "data:")):
-        if url.startswith("data:") and "," in url:
-            try:
-                return base64.b64decode(url.split(",", 1)[1]), None
-            except Exception as exc:
-                return None, f"Data-URI Decode fehlgeschlagen: {exc}"
-        try:
-            req = urllib.request.Request(url, method="GET")
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                return resp.read(), None
-        except Exception as exc:
-            return None, f"Bild-Download fehlgeschlagen: {exc}"
-
-    err = payload.get("error")
-    if isinstance(err, dict) and err.get("message"):
-        return None, str(err["message"])
-    if isinstance(err, str):
-        return None, err
-    return None, "Bildbearbeitung lieferte kein Bild."
-
-
-def call_grok_imagine(
+def call_codex_image(
     image_bytes: bytes,
-    mime_type: str,
-    staging_prompt: str,
+    instructions: str,
 ) -> tuple[bytes | None, str | None]:
-    api_key = os.environ.get("XAI_API_KEY", "").strip()
-    if not api_key:
-        return None, "XAI_API_KEY ist nicht gesetzt."
-
-    body = {
-        "model": IMAGE_MODEL,
-        "prompt": staging_prompt,
-        "image": {
-            "url": image_data_uri(image_bytes, mime_type),
-            "type": "image_url",
-        },
-        "resolution": IMAGE_RESOLUTION,
-        "response_format": "b64_json",
-    }
-    raw_body = json.dumps(body).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-    }
-
-    last_error: str | None = None
-    for attempt in range(RETRY_ATTEMPTS):
-        try:
-            req = urllib.request.Request(
-                XAI_EDITS_URL,
-                data=raw_body,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=180) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            out, parse_err = parse_edits_response(payload)
-            if out is not None:
-                return out, None
-            if parse_err and is_rate_limit_error(parse_err):
-                last_error = parse_err
-            else:
-                return None, parse_err
-        except urllib.error.HTTPError as exc:
-            try:
-                detail = exc.read().decode("utf-8", errors="replace")
-            except Exception:
-                detail = str(exc)
-            last_error = f"HTTP {exc.code}: {detail[:500]}"
-            if not is_rate_limit_error(last_error) and exc.code != 429:
-                return None, last_error
-        except Exception as exc:
-            last_error = str(exc)
-            if not is_rate_limit_error(last_error):
-                return None, last_error
-
-        if attempt < RETRY_ATTEMPTS - 1:
-            time.sleep(RETRY_BASE_DELAY * (2**attempt))
-
-    return None, last_error or "Zu viele Anfragen — bitte kurz warten und erneut versuchen."
+    """Bearbeitet ein Foto mit dem eingebauten image_gen von Codex."""
+    prompt = (
+        "$imagegen Edit the attached photograph with the built-in image_gen tool. "
+        "Use the attached image as the edit target and keep its aspect ratio and framing. "
+        "Make exactly one image. Never use an API key or a CLI fallback, do not write or "
+        "copy any files. Editing instructions:\n\n" + instructions
+    )
+    codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    with tempfile.TemporaryDirectory(prefix="immo-") as workdir:
+        thread_id, answer, err = run_codex(prompt, image_bytes, workdir)
+    if err:
+        return None, err
+    # image_gen legt das Ergebnis unter generated_images/<thread_id>/ ab
+    if re.fullmatch(r"[A-Za-z0-9_-]+", thread_id):
+        folder = codex_home / "generated_images" / thread_id
+        images = [
+            f for f in folder.glob("*")
+            if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+        ]
+        if images:
+            return max(images, key=lambda f: f.stat().st_mtime).read_bytes(), None
+    return None, "Codex hat kein Bild erzeugt. " + answer.strip()[:300]
 
 
 def normalize_to_jpeg(out_bytes: bytes) -> tuple[bytes, str]:
@@ -608,12 +473,12 @@ def stage_image(
         mode_norm = IMMO_STAGING_MODE_STANDARD
 
     try:
-        compressed, c_mime = compress_for_grok(image_bytes)
+        compressed, c_mime = compress_for_model(image_bytes)
     except Exception as exc:
         return {"ok": False, "error": f"Vorbereitung fehlgeschlagen: {exc}"}
 
     prompt = prompt_for_mode(mode_norm)
-    out_bytes, err = call_grok_imagine(compressed, c_mime, prompt)
+    out_bytes, err = call_codex_image(compressed, prompt)
     if err or not out_bytes:
         return {"ok": False, "error": err or "Unbekannter Fehler"}
 
@@ -649,17 +514,16 @@ def edit_image_point(
         return {"ok": False, "error": "Anweisung zu lang (max. 800 Zeichen)."}
 
     try:
-        compressed, c_mime = compress_for_grok(image_bytes)
+        compressed, c_mime = compress_for_model(image_bytes)
     except Exception as exc:
         return {"ok": False, "error": f"Vorbereitung fehlgeschlagen: {exc}"}
 
     marked = compressed
-    marked_mime = c_mime
     if x_norm is not None and y_norm is not None:
-        marked, marked_mime = draw_click_marker(compressed, c_mime, x_norm, y_norm)
+        marked, _ = draw_click_marker(compressed, c_mime, x_norm, y_norm)
 
     prompt = build_point_edit_prompt(instruction, x_norm, y_norm)
-    out_bytes, err = call_grok_imagine(marked, marked_mime, prompt)
+    out_bytes, err = call_codex_image(marked, prompt)
     if err or not out_bytes:
         return {"ok": False, "error": err or "Unbekannter Fehler"}
 
@@ -688,24 +552,26 @@ class Handler(SimpleHTTPRequestHandler):
         sys_stderr = __import__("sys").stderr
         print(f"[immo] {self.address_string()} {fmt % args}", file=sys_stderr)
 
-    def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+    def _local_request(self) -> bool:
+        """Weist fremde Webseiten ab (CSRF, DNS-Rebinding)."""
+        host = self.headers.get("Host") or ""
+        name = host.rsplit(":", 1)[0]
+        allowed = {"127.0.0.1", "localhost", os.environ.get("HOST", "127.0.0.1")}
+        origin = self.headers.get("Origin")
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        return (
+            name in allowed
+            and origin in (None, f"http://{host}")
+            and ctype == "application/json"
+        )
 
     def _json(self, code: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        self._cors()
         self.end_headers()
         self.wfile.write(raw)
-
-    def do_OPTIONS(self) -> None:  # noqa: N802
-        self.send_response(204)
-        self._cors()
-        self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
@@ -731,11 +597,10 @@ class Handler(SimpleHTTPRequestHandler):
                 {
                     "ok": True,
                     "model": IMAGE_MODEL,
-                    "resolution": IMAGE_RESOLUTION,
                     "compress_max_px": COMPRESS_MAX_PX,
                     "jpeg_quality_in": JPEG_QUALITY_IN,
                     "jpeg_quality_out": JPEG_QUALITY_OUT,
-                    "has_key": bool(os.environ.get("XAI_API_KEY")),
+                    "codex_ready": codex_logged_in(),
                 },
             )
             return
@@ -797,6 +662,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path not in ("/api/stage", "/api/edit", "/api/analyze-name"):
             self._json(404, {"ok": False, "error": "Not found"})
             return
+        if not self._local_request():
+            self._json(403, {"ok": False, "error": "Anfrage nicht erlaubt"})
+            return
 
         payload, err = self._read_json_body()
         if err or payload is None:
@@ -839,9 +707,9 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main() -> None:
-    if not os.environ.get("XAI_API_KEY"):
+    if not codex_logged_in():
         print(
-            "WARNING: XAI_API_KEY not set. Put it in .env next to server.py.",
+            "WARNUNG: Codex CLI fehlt oder ist nicht angemeldet (codex login).",
             flush=True,
         )
 
@@ -852,8 +720,7 @@ def main() -> None:
     print(f"Immo Bilder Studio → http://{host}:{PORT}/", flush=True)
     print(f"Modell: {IMAGE_MODEL}", flush=True)
     print(
-        f"Qualität: resolution={IMAGE_RESOLUTION} "
-        f"max_px={COMPRESS_MAX_PX} jpeg_in={JPEG_QUALITY_IN} jpeg_out={JPEG_QUALITY_OUT}",
+        f"Qualität: max_px={COMPRESS_MAX_PX} jpeg_in={JPEG_QUALITY_IN} jpeg_out={JPEG_QUALITY_OUT}",
         flush=True,
     )
     try:

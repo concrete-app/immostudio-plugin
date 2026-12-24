@@ -4,12 +4,13 @@
 Nutzt denselben Code wie die lokale UI (app/server.py), es gibt keine Kopie der Logik.
 
   python3 immo.py check
+  python3 immo.py prompt [--mode standard|ausgeraeumt]
   python3 immo.py stage  FOTO... [--mode standard|ausgeraeumt] [--out ORDNER]
   python3 immo.py edit   FOTO "entferne die Lampe" [--x 0.4 --y 0.3] [--out ORDNER]
   python3 immo.py straighten FOTO --angle -1.5 [--out ORDNER]
   python3 immo.py ui     [--port 8766]
 
-Der xAI-Schlüssel kommt aus der Umgebungsvariable XAI_API_KEY (oder app/.env).
+Die KI-Bearbeitung läuft über das Codex CLI (codex login), ohne API-Key.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def _server():
-    import server  # app/server.py, lädt .env beim Import
+    import server  # app/server.py
 
     return server
 
@@ -54,13 +55,20 @@ def _save(result: dict, out: Path) -> Path:
 
 def cmd_check(_: argparse.Namespace) -> int:
     s = _server()
-    key = bool(os.environ.get("XAI_API_KEY", "").strip())
-    print(f"Modell:        {s.IMAGE_MODEL}")
-    print(f"Auflösung:     {s.IMAGE_RESOLUTION}")
-    print(f"XAI_API_KEY:   {'gesetzt' if key else 'FEHLT'}")
-    if not key:
-        print("\nSchlüssel setzen, z. B.:  export XAI_API_KEY=xai-...")
+    exe = s.codex_bin()
+    ready = s.codex_logged_in()
+    print(f"Codex CLI:   {exe or 'FEHLT'}")
+    print(f"Anmeldung:   {'ok' if ready else 'FEHLT'}")
+    if not ready:
+        print("\nEinrichten:  npm install -g @openai/codex  &&  codex login")
         return 1
+    return 0
+
+
+def cmd_prompt(a: argparse.Namespace) -> int:
+    from prompts import prompt_for_mode
+
+    print(prompt_for_mode(a.mode))
     return 0
 
 
@@ -135,7 +143,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("check", help="Schlüssel und Einstellungen prüfen").set_defaults(fn=cmd_check)
+    sub.add_parser("check", help="Codex und Anmeldung prüfen").set_defaults(fn=cmd_check)
+
+    pr = sub.add_parser("prompt", help="Bearbeitungs-Prompt ausgeben (für eingebautes image_gen)")
+    pr.add_argument("--mode", default="standard", choices=["standard", "ausgeraeumt"])
+    pr.set_defaults(fn=cmd_prompt)
 
     st = sub.add_parser("stage", help="Fotos aufräumen (KI)")
     st.add_argument("files", nargs="+")

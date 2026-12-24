@@ -8,7 +8,7 @@
     {
       "name": "immo-bilder-studio",
       "source": "./",
-      "description": "Wohnungsfotos für das Exposé aufbereiten (begradigen, aufräumen, ausräumen) mit lokaler UI und eigenem xAI-Schlüssel."
+      "description": "Wohnungsfotos für das Exposé aufbereiten (begradigen, aufräumen, ausräumen) mit lokaler UI. Ohne API-Key, über die Bildgenerierung von Codex."
     }
   ]
 }
