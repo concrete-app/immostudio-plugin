@@ -1,0 +1,14 @@
+{
+  "name": "immo-bilder-studio",
+  "owner": {
+    "name": "Concrete App GmbH",
+    "url": "https://concrete.ch"
+  },
+  "plugins": [
+    {
+      "name": "immo-bilder-studio",
+      "source": "./",
+      "description": "Wohnungsfotos für das Exposé aufbereiten (begradigen, aufräumen, ausräumen) mit lokaler UI und eigenem xAI-Schlüssel."
+    }
+  ]
+}
